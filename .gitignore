@@ -1,0 +1,25 @@
+# Session & internal
+sessions/
+dialog/
+chats.json
+agent.json
+skill.json
+.skill.json.lock
+.reme_store_v1
+.bootstrap_completed
+jobs.json
+
+# Cache & temp
+browser/
+embedding_cache/
+file_store/
+media/
+memory_file_metadata.json
+tool_result/
+tool_results/
+
+# Memory (pribadi)
+memory/
+
+# PDF hasil analisis (user decide)
+*.pdf
