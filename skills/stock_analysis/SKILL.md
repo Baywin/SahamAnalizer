@@ -124,3 +124,22 @@ Simpan sebagai [TICKER]_[TANGGAL].pdf di working directory lo.
 - `sJKnGH` aktif dan online, pakai model `opencode/big-pickle`
 - Timeout `chat_with_agent` set ke 300 detik
 - Kalau `sJKnGH` offline atau timeout, fallback: generate PDF pakai `reportlab` langsung (via PDF skill)
+
+---
+
+## 🩺 Health Check (Post-Session)
+
+Setiap akhir sesi analisis / sebelum reset, jalankan Capability Evolver:
+
+```bash
+node scripts/health-check.js analyze '[
+  {"timestamp":"ISO","level":"info/error/warn","message":"apa yg terjadi","context":"analysis/browser/setup/git"}
+]'
+```
+
+Ini ngasih:
+- **Health Score** (0-100)
+- **Error patterns** (situs diblok, API gagal, dll)
+- **Recommendations** buat improve sesi berikutnya
+
+Catat hasilnya ke MEMORY.md biar tren health score terpantau.

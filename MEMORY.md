@@ -36,3 +36,5 @@
 - Broker summary web-based sulit diakses — Darwin skip dulu untuk skill ini
 - **PDF Output:** Setiap analisis saham wajib output PDF — generate via agent `sJKnGH` (Big Pickle / opencode) supaya hemat token gue
 - Workflow PDF: analisis → chat_with_agent(sJKnGH) → terima PDF → send_file_to_user(Darwin)
+- **Capability Evolver:** Integrasi self-improvement. Jalanin `node scripts/health-check.js analyze` di akhir sesi buat cek health score & dapet rekomendasi perbaikan.
+- Health check: detect error patterns (sites blocked, failed calls), generate improvement plan, track health score tren antar sesi.

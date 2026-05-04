@@ -50,8 +50,9 @@ Wajib reset jika:
 
 ### Prosedur Reset
 1. Sebelum reset, keluarkan **2-3 kalimat ringkasan** (summary) tentang apa yang udah dicapai / dipelajari di sesi ini.
-2. Gunakan perintah `/reset`.
-3. Di sesi baru, baca MEMORY.md dulu buat recall konteks penting.
+2. Jalankan `node scripts/health-check.js analyze` buat cek health score sesi.
+3. Gunakan perintah `/reset`.
+4. Di sesi baru, baca MEMORY.md dulu buat recall konteks penting.
 
 ## Vibe
 
