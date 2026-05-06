@@ -1,6 +1,6 @@
 """
 =======================================================
-  SCREENER TRADING SAHAM - KRITERIA VOLUME & RETURN
+  SCREENER TRADING SAHAM - AUTO REFRESH MODE + TELEGRAM
 =======================================================
 Kriteria Filter:
   1. Volume > 200.000.000
@@ -9,23 +9,25 @@ Kriteria Filter:
   4. Volume > 2x Volume MA5
   5. 1-Day Price Return > 3%
 
+Mode: One-shot (default) | Auto-refresh (--auto) | Telegram (--telegram)
 Data Source: yfinance (Yahoo Finance)
-Supported: IDX (.JK) stocks
 =======================================================
 """
 
 import yfinance as yf
 import pandas as pd
 import numpy as np
+import time
+import os
+import signal
+import sys
+import json
+import subprocess
 from datetime import datetime, timedelta
 import warnings
-import json
-import sys
 warnings.filterwarnings("ignore")
 
-# ========================================
-# KONFIGURASI
-# ========================================
+# ─── KONFIGURASI ──────────────────────────────────────────
 
 WATCHLIST = [
     "BBCA.JK", "BBRI.JK", "BMRI.JK", "BBNI.JK",
@@ -48,135 +50,178 @@ VOLUME_MA10_MULT   = 1.5
 VOLUME_MA5_MULT    = 2.0
 MIN_PRICE_RETURN   = 3.0
 LOOKBACK_DAYS      = 60
+INTERVAL_MENIT     = 15
+MARKET_OPEN_HOUR   = 9
+MARKET_OPEN_MIN    = 0
+MARKET_CLOSE_HOUR  = 15
+MARKET_CLOSE_MIN   = 50
+ONLY_WEEKDAYS      = True
+LOG_DIR            = "screening_logs"
+SAVE_CSV           = True
+TELEGRAM_BOT_TOKEN = "8527575835:AAEBEfU6FF_8rMhcZWXOO6ZljdqFQnPAZLA"
+TELEGRAM_CHAT_ID   = "7618577171"
 
+# ─── UTILITY ──────────────────────────────────────────────
 
-def download_data(ticker, days=LOOKBACK_DAYS):
-    """Download data historis dari Yahoo Finance"""
-    end_date = datetime.today()
-    start_date = end_date - timedelta(days=days)
+def now_wib():
+    return datetime.utcnow() + timedelta(hours=7)
+
+def is_market_open():
+    now = now_wib()
+    if ONLY_WEEKDAYS and now.weekday() >= 5:
+        return False
+    mo = now.replace(hour=MARKET_OPEN_HOUR,  minute=MARKET_OPEN_MIN,  second=0)
+    mc = now.replace(hour=MARKET_CLOSE_HOUR, minute=MARKET_CLOSE_MIN, second=0)
+    return mo <= now <= mc
+
+def fmt_vol(n):
+    if n >= 1_000_000_000: return f"{n/1_000_000_000:.2f}B"
+    if n >= 1_000_000:     return f"{n/1_000_000:.2f}M"
+    return f"{n:,.0f}"
+
+# ─── CORE SCREENER ────────────────────────────────────────
+
+def download_data(ticker):
+    end = datetime.today()
+    start = end - timedelta(days=LOOKBACK_DAYS)
     try:
-        df = yf.download(ticker, start=start_date, end=end_date,
-                         progress=False, auto_adjust=True)
-        if df.empty or len(df) < 25:
-            return None
-        # Flatten multi-level columns jika ada
+        df = yf.download(ticker, start=start, end=end, progress=False, auto_adjust=True)
+        if df.empty or len(df) < 25: return None
         if isinstance(df.columns, pd.MultiIndex):
             df.columns = df.columns.get_level_values(0)
         return df
-    except Exception as e:
+    except:
         return None
 
-
-def calculate_metrics(df):
-    """Hitung semua metrik yang diperlukan"""
-    if "Volume" not in df.columns or "Close" not in df.columns:
+def calc_metrics(df, ticker_name):
+    try:
+        vol = df["Volume"]; close = df["Close"]
+        vt = float(vol.iloc[-1])
+        vm5  = float(vol.iloc[-6:-1].mean())
+        vm10 = float(vol.iloc[-11:-1].mean())
+        vm20 = float(vol.iloc[-21:-1].mean())
+        pt  = float(close.iloc[-1])
+        pp  = float(close.iloc[-2])
+        pr  = (pt - pp) / pp * 100
+        return {"ticker": ticker_name, "volume_today": vt,
+                "vol_ma5": vm5, "vol_ma10": vm10, "vol_ma20": vm20,
+                "price_today": pt, "price_return": pr}
+    except:
         return None
-
-    vol    = df["Volume"]
-    close  = df["Close"]
-
-    vol_today   = float(vol.iloc[-1])
-    close_today = float(close.iloc[-1])
-    close_yest  = float(close.iloc[-2])
-    ret_1d      = (close_today - close_yest) / close_yest * 100
-
-    vol_ma5  = float(vol.iloc[-6:-1].mean())
-    vol_ma10 = float(vol.iloc[-11:-1].mean())
-    vol_ma20 = float(vol.iloc[-21:-1].mean())
-
-    return {
-        "close": close_today,
-        "volume": vol_today,
-        "return_1d": round(ret_1d, 2),
-        "vol_ma5": vol_ma5,
-        "vol_ma10": vol_ma10,
-        "vol_ma20": vol_ma20,
-        "vol_ma5_ratio": round(vol_today / vol_ma5, 2) if vol_ma5 > 0 else 0,
-        "vol_ma10_ratio": round(vol_today / vol_ma10, 2) if vol_ma10 > 0 else 0,
-        "vol_ma20_ratio": round(vol_today / vol_ma20, 2) if vol_ma20 > 0 else 0,
-    }
-
 
 def check_criteria(m):
-    """Cek apakah saham lolos semua kriteria"""
-    checks = {
-        "vol > 200jt":     m["volume"] > MIN_VOLUME,
-        "vol > MA20":      m["vol_ma20_ratio"] > VOLUME_MA20_MULT,
-        "vol > 1.5x MA10": m["vol_ma10_ratio"] > VOLUME_MA10_MULT,
-        "vol > 2x MA5":    m["vol_ma5_ratio"] > VOLUME_MA5_MULT,
-        "return > 3%":     m["return_1d"] > MIN_PRICE_RETURN,
-    }
-    passed = all(checks.values())
-    return passed, checks
+    return all([
+        m["volume_today"] > MIN_VOLUME,
+        m["volume_today"] > VOLUME_MA20_MULT * m["vol_ma20"],
+        m["volume_today"] > VOLUME_MA10_MULT * m["vol_ma10"],
+        m["volume_today"] > VOLUME_MA5_MULT  * m["vol_ma5"],
+        m["price_return"]  > MIN_PRICE_RETURN,
+    ])
 
+# ─── TELEGRAM ─────────────────────────────────────────────
 
-def scan(tickers=None, output_json=False):
-    """Main scanning function"""
-    if tickers is None:
-        tickers = WATCHLIST
-    
+def send_tg(text):
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+    cmd = f'curl -s -X POST "{url}" -d "chat_id={TELEGRAM_CHAT_ID}" -d "parse_mode=Markdown" --data-urlencode "text={text}"'
+    subprocess.run(cmd, shell=True, capture_output=True)
+
+def format_tg_report(results, scan_time):
+    if not results:
+        return (
+            f"📊 *SCREENER SAHAM*\n"
+            f"🕐 {scan_time.strftime('%d %b %Y %H:%M')} WIB\n"
+            f"━━━━━━━━━━━━━━━━━\n"
+            f"❌ Tidak ada saham lolos 5 kriteria.\n"
+            f"━━━━━━━━━━━━━━━━━\n"
+            f"⚙️ Vol >200jt | >MA20 | >1.5xMA10 | >2xMA5 | Ret >3%"
+        )
+    lines = [
+        f"📊 *SCREENER SAHAM*",
+        f"🕐 {scan_time.strftime('%d %b %Y %H:%M')} WIB",
+        f"━━━━━━━━━━━━━━━━━",
+        f"✅ *{len(results)} saham lolos filter*\n"
+    ]
+    for r in results:
+        lines.append(
+            f"▫️ *{r['ticker']}*  {r['price_today']:,.0f}  "
+            f"{r['price_return']:+.2f}%  |  Vol {fmt_vol(r['volume_today'])}  "
+            f"MA5x{r['volume_today']/r['vol_ma5']:.1f}"
+        )
+    lines.append(f"━━━━━━━━━━━━━━━━━\n⚙️ Vol >200jt | >MA20 | >1.5xMA10 | >2xMA5 | Ret >3%")
+    return "\n".join(lines)
+
+# ─── SCAN ─────────────────────────────────────────────────
+
+def run_scan(scan_id=0, send_tg_flag=False):
+    t0 = now_wib()
+    if scan_id == 0:
+        print(f"  📊 SCREENER  |  {t0.strftime('%Y-%m-%d %H:%M:%S')} WIB\n")
+
     results = []
-    
-    for ticker in tickers:
-        df = download_data(ticker)
-        if df is None:
-            continue
-        
-        m = calculate_metrics(df)
-        if m is None:
-            continue
-        
-        passed, checks = check_criteria(m)
-        
-        entry = {
-            "ticker": ticker.replace(".JK", ""),
-            "close": m["close"],
-            "volume": m["volume"],
-            "return_1d": m["return_1d"],
-            "vol_ma5_ratio": m["vol_ma5_ratio"],
-            "vol_ma10_ratio": m["vol_ma10_ratio"],
-            "vol_ma20_ratio": m["vol_ma20_ratio"],
-            "passed": passed,
-            "checks": checks,
-        }
-        results.append(entry)
-    
-    passed_stocks = [r for r in results if r["passed"]]
-    
-    if output_json:
-        return {
-            "scanned": len(results),
-            "passed": len(passed_stocks),
-            "results": passed_stocks,
-            "all": results,
-            "timestamp": datetime.now().isoformat(),
-        }
-    
-    print(f"\n{'='*55}")
-    print(f"  📊 SCREENER TRADING — {datetime.now().strftime('%d %b %Y')}")
-    print(f"{'='*55}")
-    print(f"  Saham discan: {len(results)}")
-    print(f"  Lolos filter: {len(passed_stocks)}")
-    print(f"{'='*55}\n")
-    
-    if not passed_stocks:
-        print("  ❌ Tidak ada saham yang lolos semua kriteria")
-        return
-    
-    print(f"{'Ticker':<8} {'Close':>8} {'Return':>8} {'Vol':>12} {'MA5x':>6} {'MA10x':>6} {'MA20x':>6}")
-    print(f"{'-'*8} {'-'*8} {'-'*8} {'-'*12} {'-'*6} {'-'*6} {'-'*6}")
-    for s in passed_stocks:
-        vol_str = f"{s['volume']/1e6:.0f}M"
-        print(f"{s['ticker']:<8} {s['close']:>8.0f} {s['return_1d']:>+7.2f}% {vol_str:>12} {s['vol_ma5_ratio']:>5.1f}x {s['vol_ma10_ratio']:>5.1f}x {s['vol_ma20_ratio']:>5.1f}x")
-    print()
+    failed  = []
+    for i, t in enumerate(WATCHLIST, 1):
+        print(f"  [{i:02d}/{len(WATCHLIST)}] {t:<12}", end="\r")
+        df = download_data(t)
+        if df is None: failed.append(t); continue
+        m = calc_metrics(df, t)
+        if m is None: failed.append(t); continue
+        if check_criteria(m): results.append(m)
 
+    print(" " * 32)
+    if not results:
+        print("\n  ⚠️  Tidak ada saham lolos semua kriteria.\n")
+    else:
+        results.sort(key=lambda x: x["price_return"], reverse=True)
+        print(f"\n  🎯 LOLOS: {len(results)} saham\n")
+
+    if send_tg_flag:
+        send_tg(format_tg_report(results, t0))
+        print(f"  📱 Report terkirim ke Telegram!\n")
+
+    return results
+
+# ─── ─── ─── ─── ─── ─── ─── ─── ─── ─── ─── ─── ─── ───
 
 if __name__ == "__main__":
-    if "--json" in sys.argv:
-        print(json.dumps(scan(output_json=True), indent=2))
-    elif len(sys.argv) > 1:
-        # Custom tickers via arg: python3 screener.py BBCA.JK BBRI.JK
-        custom = [t.upper() + ".JK" if not t.endswith(".JK") else t.upper() for t in sys.argv[1:] if not t.startswith("--")]
-        scan(custom)
+    try:
+        import yfinance, pandas, numpy
+    except:
+        subprocess.check_call([sys.executable, "-m", "pip", "install",
+                               "yfinance", "pandas", "numpy", "-q"])
+
+    if "--auto" in sys.argv:
+        print("\n" + "=" * 52)
+        print("  🤖 SCREENER BOT AKTIF — AUTO MODE")
+        print(f"  Interval: {INTERVAL_MENIT} menit | Jam: 09:00-15:50 WIB")
+        print(f"  Telegram: ✅ report otomatis | Stop: Ctrl+C")
+        print("=" * 52 + "\n")
+        signal.signal(signal.SIGINT, lambda s,f: (print("\n  🛑 Bot dihentikan.\n"), sys.exit(0)))
+        sid = 0
+        while True:
+            if not is_market_open():
+                print(f"  🔴 Market TUTUP ({now_wib().strftime('%H:%M')} WIB)\n")
+                for _ in range(60, 0, -1):
+                    print(f"\r  ⏳ Cek ulang: {_:02d}s  |  WIB: {now_wib().strftime('%H:%M:%S')}", end="", flush=True)
+                    time.sleep(1)
+                print()
+                continue
+            sid += 1
+            run_scan(sid, send_tg_flag=True)
+            print(f"  Tunggu {INTERVAL_MENIT} menit...\n")
+            for _ in range(INTERVAL_MENIT*60, 0, -1):
+                print(f"\r  ⏳ Scan berikutnya: {_//60:02d}:{_%60:02d}  |  {now_wib().strftime('%H:%M:%S')} WIB", end="", flush=True)
+                time.sleep(1)
+            print()
+    elif "--json" in sys.argv:
+        r = run_scan()
+        print(json.dumps({
+            "timestamp": now_wib().isoformat(),
+            "scanned": len(WATCHLIST),
+            "passed": len(r),
+            "results": [{"ticker": s["ticker"], "price": s["price_today"],
+                         "return_pct": round(s["price_return"],2),
+                         "volume": int(s["volume_today"]),
+                         "ma5x": round(s["volume_today"]/s["vol_ma5"],2)} for s in r]
+        }, indent=2))
     else:
-        scan()
+        run_scan(send_tg_flag=True)
