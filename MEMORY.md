@@ -38,3 +38,6 @@
 - Workflow PDF: analisis → chat_with_agent(sJKnGH) → terima PDF → send_file_to_user(Darwin)
 - **Capability Evolver:** Integrasi self-improvement. Jalanin `node scripts/health-check.js analyze` di akhir sesi buat cek health score & dapet rekomendasi perbaikan.
 - Health check: detect error patterns (sites blocked, failed calls), generate improvement plan, track health score tren antar sesi.
+- **IHSG Session Extractor:** Skill baru di `skills/ihsg_session/` — extract IHSG data + top net buy/sell + foreign flow. Pake `python3 skills/ihsg_session/extractor.py closing --format`.
+- Tanpa Tavily: dapet IHSG + Top 5 buy/sell. Dengan Tavily API key: dapet Top 10 + foreign flow + YTD.
+- Coba setup `TAVILY_API_KEY` kalo mau data lebih lengkap.
