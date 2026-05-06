@@ -40,4 +40,4 @@
 - Health check: detect error patterns (sites blocked, failed calls), generate improvement plan, track health score tren antar sesi.
 - **IHSG Session Extractor:** Skill baru di `skills/ihsg_session/` — extract IHSG data + top net buy/sell + foreign flow. Pake `python3 skills/ihsg_session/extractor.py closing --format`.
 - Tanpa Tavily: dapet IHSG + Top 5 buy/sell. Dengan Tavily API key: dapet Top 10 + foreign flow + YTD.
-- Coba setup `TAVILY_API_KEY` kalo mau data lebih lengkap.
+- ✅ **TAVILY_API_KEY:** udah tersimpan di `.bashrc` — aktif. Dapet 5 hasil search artikel IHSG.
