@@ -40,8 +40,9 @@
 - Health check: detect error patterns (sites blocked, failed calls), generate improvement plan, track health score tren antar sesi.
 - **IHSG Session Extractor:** Skill baru di `skills/ihsg_session/` — extract IHSG data + top net buy/sell + foreign flow. Pake `python3 skills/ihsg_session/extractor.py closing --format`.
 - Tanpa Tavily: dapet IHSG + Top 5 buy/sell. Dengan Tavily API key: dapet Top 10 + foreign flow + YTD.
-- ✅ **TAVILY_API_KEY:** udah tersimpan di `.bashrc` — aktif. Dapet 5 hasil search artikel IHSG.
+- ✅ **TAVILY_API_KEY:** udah tersimpan di `.bashrc` — aktif.
 - **Telegram:** Aktif via Bot API langsung.
   - Bot Token: tersimpan di `agent.json`
   - Chat ID Darwin: `7618577171`
   - Kirim pesan: `curl -s -X POST "https://api.telegram.org/bot{TOKEN}/sendMessage" -d "chat_id=7618577171" -d "text=..."`
+- **Screener Saham:** Skill baru di `skills/screener/` — scan 47 saham IDX populer berdasarkan volume & return. Pake `python3 skills/screener/screener.py`
